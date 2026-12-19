@@ -1,0 +1,84 @@
+export type Settings = {
+  id: 'settings';
+  business: {
+    name: string;
+    owner: string;
+    phone: string;
+    email: string;
+    gstNumber: string;
+    logoPngDataUrl: string;
+    signaturePngDataUrl?: string;
+  };
+  payment: {
+    instructions: string;
+    chequePayableTo: string;
+    etransferEmail: string;
+  };
+  defaults: {
+    hourlyRateCents: number;
+    taxName: string;
+    taxRate: number; // 0.05
+    dueText: string;
+    nextInvoiceNumber: number;
+    invoicePrefix: string; // '' or 'INV'
+  };
+  lastBackupAt?: string; // ISO timestamp
+};
+
+export type Client = {
+  id: string;
+  name: string;
+  addressLines: string[];
+  email: string;
+  hourlyRateCents?: number;
+  archived?: boolean;
+};
+
+export type TimeEntry = {
+  id: string;
+  clientId: string;
+  date: string; // YYYY-MM-DD local
+  startMinutes: number;
+  endMinutes: number;
+  breakMinutes: number;
+  note: string;
+  driveHours?: number; // shown in the note as "1 hr drive"
+  durationOverrideHours?: number;
+  invoiceId?: string;
+};
+
+export type InvoiceLine = {
+  title: string;
+  noteLines: string[];
+  rateCents: number;
+  qty: number; // 2 decimals
+  unit: 'Hrs' | '';
+  entryIds?: string[];
+};
+
+export type InvoiceStatus = 'draft' | 'sent' | 'paid';
+
+export type Invoice = {
+  id: string;
+  number: string;
+  clientId: string;
+  date: string; // YYYY-MM-DD issue date
+  dueText: string;
+  lines: InvoiceLine[];
+  taxName: string;
+  taxRate: number;
+  status: InvoiceStatus;
+  showSignature: boolean;
+  signedDate?: string; // YYYY-MM-DD
+  createdAt: string;
+  // snapshot of who it was billed to, so later client edits do not change old invoices
+  billTo: { name: string; lines: string[] };
+};
+
+/** Active timer, persisted so it survives the app being closed. */
+export type RunningTimer = {
+  id: 'timer';
+  clientId: string;
+  note: string;
+  startedAt: string; // ISO
+};
