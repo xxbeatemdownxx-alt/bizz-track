@@ -1,6 +1,7 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Button, Card, Field, Header, Input, Sheet } from '../components/ui';
+import { Button, Card, Field, Header, Input, Sheet, Toggle } from '../components/ui';
+import { notificationPermission, requestNotificationPermission, showTimerNotification } from '../lib/notify';
 import { db, DEFAULT_SETTINGS, exportBackup, importBackup, markBackedUp, uid, validateBackup } from '../lib/db';
 import { formatInvoiceNumber } from '../lib/invoice';
 import { formatMoney, formatRatePercent, parseMoney } from '../lib/money';
@@ -90,6 +91,7 @@ export function Settings() {
       ...s,
       lastBackupAt: latest.lastBackupAt,
       pastInvoicesImported: latest.pastInvoicesImported,
+      timerNotification: latest.timerNotification,
       defaults: { ...s.defaults, hourlyRateCents: rateCents, taxRate: Math.round(taxNum * 100) / 10000 },
     });
     setSaved(true);
@@ -183,6 +185,8 @@ export function Settings() {
           {status === 'saved' ? 'Saved ✓' : 'Save settings'}
         </Button>
 
+        <TimerNotificationSetting on={stored?.timerNotification !== false} />
+
         <section className="space-y-2">
           <div className="flex items-center justify-between px-1">
             <h2 className="text-sm font-bold uppercase tracking-wide text-neutral-500">Clients</h2>
@@ -216,6 +220,40 @@ export function Settings() {
       </div>
       {editingClient && <ClientEditor client={editingClient} onClose={() => setEditingClient(null)} />}
     </>
+  );
+}
+
+function TimerNotificationSetting({ on }: { on: boolean }) {
+  const [perm, setPerm] = useState(notificationPermission());
+  const setOn = async (v: boolean) => {
+    // ask right away, inside the tap
+    const p = v ? requestNotificationPermission() : null;
+    const latest = (await db.settings.get('settings')) ?? DEFAULT_SETTINGS;
+    await db.settings.put({ ...latest, timerNotification: v });
+    if (p) setPerm(await p);
+  };
+  const test = async () => {
+    const p = await requestNotificationPermission();
+    setPerm(p);
+    const timer = await db.timer.get('timer');
+    await showTimerNotification(timer ?? { id: 'timer', clientId: '', note: 'Test: this is how it looks while the timer runs.', startedAt: new Date().toISOString() });
+  };
+  return (
+    <Section title="Timer">
+      <Toggle
+        checked={on}
+        onChange={setOn}
+        label="Lock screen notification"
+        hint="While the timer runs, a notification shows the start time and job. It goes away when you tap Stop."
+      />
+      {on && perm === 'unsupported' && (
+        <p className="text-sm text-amber-800">Open the app from its Home Screen icon (not Safari) to use notifications. Needs iOS 16.4 or later.</p>
+      )}
+      {on && perm === 'denied' && <p className="text-sm text-amber-800">Notifications are blocked. Turn them on in iPhone Settings › Notifications › Timesheet.</p>}
+      {on && perm !== 'unsupported' && perm !== 'denied' && (
+        <Button className="w-full" onClick={test}>Send a test notification</Button>
+      )}
+    </Section>
   );
 }
 

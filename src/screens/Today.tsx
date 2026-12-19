@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { Button, Card, Field, Header, Input, inputCls } from '../components/ui';
 import { addDays, lineTitle, toYmd, todayYmd, weekStart } from '../lib/dates';
 import { db, uid } from '../lib/db';
+import { clearTimerNotification, notificationPermission, requestNotificationPermission, restoreTimerNotification, showTimerNotification } from '../lib/notify';
 import { entryHours, formatClock, formatHours2, minutesToHours } from '../lib/hours';
 import type { TimeEntry } from '../lib/types';
 import { EntryEditor, useRecentNotes } from './EntryEditor';
@@ -40,8 +41,24 @@ export function Today({ goTo }: { goTo: (tab: 'settings') => void }) {
   const todays = weekEntries.filter((e) => e.date === today).sort((a, b) => a.startMinutes - b.startMinutes);
   const weekHours = weekEntries.reduce((a, e) => a + Math.round(entryHours(e) * 100), 0) / 100;
 
+  const notifyOn = settings?.timerNotification !== false;
+  const clientName = (id: string) => clients.find((c) => c.id === id)?.name;
+  const [perm, setPerm] = useState(notificationPermission());
+
+  // Put the lock-screen notification back if it was swiped away while the timer runs.
+  useEffect(() => {
+    if (timer && notifyOn) restoreTimerNotification(timer, clientName(timer.clientId));
+  }, [timer?.startedAt, notifyOn]);
+
   const start = async () => {
-    await db.timer.put({ id: 'timer', clientId: effectiveClient, note: note.trim(), startedAt: new Date().toISOString() });
+    // Ask for notification permission first, while still inside the tap (iPhone requires that).
+    const permission = notifyOn ? requestNotificationPermission() : null;
+    const t = { id: 'timer' as const, clientId: effectiveClient, note: note.trim(), startedAt: new Date().toISOString() };
+    await db.timer.put(t);
+    if (permission) {
+      setPerm(await permission);
+      showTimerNotification(t, clientName(t.clientId)).catch(() => {});
+    }
     setNote('');
   };
 
@@ -62,12 +79,16 @@ export function Today({ goTo }: { goTo: (tab: 'settings') => void }) {
       await db.entries.put(entry);
       await db.timer.delete('timer');
     });
+    clearTimerNotification();
     // open the saved entry so a break or note can be added
     setEditing(entry);
   };
 
   const cancelTimer = async () => {
-    if (confirm('Discard the running timer without saving?')) await db.timer.delete('timer');
+    if (confirm('Discard the running timer without saving?')) {
+      await db.timer.delete('timer');
+      clearTimerNotification();
+    }
   };
 
   const elapsedMin = timer ? Math.max(0, Math.floor((now.getTime() - new Date(timer.startedAt).getTime()) / 60000)) : 0;
@@ -103,6 +124,9 @@ export function Today({ goTo }: { goTo: (tab: 'settings') => void }) {
               <div className="text-neutral-500 tabular">{formatHours2(minutesToHours(elapsedMin))} h</div>
               <Button variant="primary" size="lg" className="w-full !min-h-20 !text-2xl" onClick={stop}>Stop</Button>
               <button className="text-sm text-neutral-500 underline" onClick={cancelTimer}>Discard timer</button>
+              {notifyOn && perm === 'denied' && (
+                <p className="text-xs text-neutral-500">Lock screen notification is blocked. Turn it on in iPhone Settings › Notifications › Timesheet.</p>
+              )}
             </div>
           ) : (
             <div className="space-y-4">

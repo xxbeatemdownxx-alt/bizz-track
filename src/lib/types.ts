@@ -23,6 +23,7 @@ export type Settings = {
     invoicePrefix: string; // '' or 'INV'
   };
   lastBackupAt?: string; // ISO timestamp
+  timerNotification?: boolean; // lock-screen notification while the timer runs (default on)
   pastInvoicesImported?: boolean; // 00142–00147 added once
 };
 
