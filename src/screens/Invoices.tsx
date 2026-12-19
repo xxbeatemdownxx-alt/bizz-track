@@ -9,8 +9,9 @@ import { downloadBlob, invoiceFileName, invoicePdfBytes, shareFile } from '../li
 import type { Invoice } from '../lib/types';
 import { InvoiceEditor } from './InvoiceEditor';
 import { SwipeRow } from '../components/SwipeRow';
+import { GstReport } from './GstReport';
 
-type Mode = { kind: 'view'; id: string } | { kind: 'edit'; inv: Invoice } | { kind: 'new' } | { kind: 'dup'; inv: Invoice } | null;
+type Mode = { kind: 'gst' } | { kind: 'view'; id: string } | { kind: 'edit'; inv: Invoice } | { kind: 'new' } | { kind: 'dup'; inv: Invoice } | null;
 
 export function Invoices() {
   const invoices = useLiveQuery(() => db.invoices.toArray()) ?? [];
@@ -29,7 +30,7 @@ export function Invoices() {
         <Button variant="primary" size="lg" className="w-full" onClick={() => setMode({ kind: 'new' })}>
           New invoice{unbilled ? ` · ${unbilled} entr${unbilled === 1 ? 'y' : 'ies'} to bill` : ''}
         </Button>
-        {invoices.length > 0 && <IncomeCard invoices={invoices} />}
+        {invoices.length > 0 && <IncomeCard invoices={invoices} onGstReport={() => setMode({ kind: 'gst' })} />}
         {sorted.length === 0 ? (
           <Empty>No invoices yet.</Empty>
         ) : (
@@ -72,6 +73,7 @@ export function Invoices() {
           onDuplicate={(inv) => setMode({ kind: 'dup', inv })}
         />
       )}
+      {mode?.kind === 'gst' && <GstReport onClose={() => setMode(null)} />}
       {mode?.kind === 'new' && <InvoiceEditor onClose={() => setMode(null)} onSaved={(inv) => setMode({ kind: 'view', id: inv.id })} />}
       {mode?.kind === 'edit' && <InvoiceEditor existing={mode.inv} onClose={() => setMode({ kind: 'view', id: mode.inv.id })} onSaved={(inv) => setMode({ kind: 'view', id: inv.id })} />}
       {mode?.kind === 'dup' && <InvoiceEditor duplicateOf={mode.inv} onClose={() => setMode(null)} onSaved={(inv) => setMode({ kind: 'view', id: inv.id })} />}
@@ -80,7 +82,7 @@ export function Invoices() {
 }
 
 /** Overall income from paid invoices: cash, taxed (non-cash), and tax excluding cash sales. */
-function IncomeCard({ invoices }: { invoices: Invoice[] }) {
+function IncomeCard({ invoices, onGstReport }: { invoices: Invoice[]; onGstReport: () => void }) {
   const years = useMemo(() => [...new Set(invoices.map((i) => i.date.slice(0, 4)))].sort().reverse(), [invoices]);
   const [period, setPeriod] = useState<string>('all');
   const s = useMemo(() => summarizeIncome(period === 'all' ? invoices : invoices.filter((i) => i.date.startsWith(period))), [invoices, period]);
@@ -125,6 +127,7 @@ function IncomeCard({ invoices }: { invoices: Invoice[] }) {
         </div>
       )}
       <p className="text-xs text-neutral-500">Counts invoices marked Paid or Paid cash.</p>
+      <Button className="w-full" onClick={onGstReport}>Quarterly GST report for accountant</Button>
     </Card>
   );
 }
