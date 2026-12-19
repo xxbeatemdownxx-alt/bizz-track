@@ -5,7 +5,8 @@ import { invoiceDate, todayYmd } from '../lib/dates';
 import { db, getSettings } from '../lib/db';
 import { buildGstReport, gstReportCsv, gstReportPdf, quarterLabel, quarterOf, taxLabel, type Quarter, type Sums } from '../lib/gst';
 import { formatMoney } from '../lib/money';
-import { shareFile } from '../lib/share';
+import { dataUrlToBytes, shareFile } from '../lib/share';
+import { receiptFileName } from '../lib/expenses';
 
 const key = (q: Quarter) => `${q.year}-Q${q.q}`;
 const parseKey = (k: string): Quarter => ({ year: parseInt(k.slice(0, 4), 10), q: parseInt(k.slice(-1), 10) as Quarter['q'] });
@@ -13,6 +14,7 @@ const parseKey = (k: string): Quarter => ({ year: parseInt(k.slice(0, 4), 10), q
 export function GstReport({ onClose }: { onClose: () => void }) {
   const invoices = useLiveQuery(() => db.invoices.toArray()) ?? [];
   const clients = useLiveQuery(() => db.clients.toArray()) ?? [];
+  const expenses = useLiveQuery(() => db.expenses.toArray()) ?? [];
   const [msg, setMsg] = useState('');
 
   // Quarters with issued invoices, plus the current quarter, newest first.
@@ -26,8 +28,8 @@ export function GstReport({ onClose }: { onClose: () => void }) {
   const quarter = parseKey(current);
 
   const rep = useMemo(
-    () => buildGstReport(invoices, quarter, (id) => clients.find((c) => c.id === id)?.name ?? ''),
-    [invoices, clients, current],
+    () => buildGstReport(invoices, quarter, (id) => clients.find((c) => c.id === id)?.name ?? '', expenses),
+    [invoices, clients, expenses, current],
   );
   const fileBase = `GST_${quarter.year}_Q${quarter.q}`;
 
@@ -40,6 +42,33 @@ export function GstReport({ onClose }: { onClose: () => void }) {
   const shareCsv = async () => {
     const r = await shareFile(gstReportCsv(rep), `${fileBase}.csv`, 'text/csv', `GST summary ${quarterLabel(quarter, false)}`);
     if (r === 'downloaded') setMsg('Spreadsheet downloaded.');
+  };
+
+  const withReceipts = rep.expenses.filter((e) => e.receipt);
+  const shareReceipts = async () => {
+    const seen = new Map<string, number>();
+    const files = withReceipts.map((e) => {
+      const base = receiptFileName(e);
+      const n = (seen.get(base) ?? 0) + 1;
+      seen.set(base, n);
+      return new File([dataUrlToBytes(e.receipt)! as BlobPart], n === 1 ? base : receiptFileName(e, n), { type: 'image/jpeg' });
+    });
+    if (navigator.canShare?.({ files })) {
+      try {
+        await navigator.share({ files, title: `Receipts ${quarterLabel(quarter, false)}` });
+      } catch {
+        /* cancelled */
+      }
+    } else {
+      for (const f of files) {
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(f);
+        a.download = f.name;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
+      }
+      setMsg(`${files.length} receipt photo${files.length === 1 ? '' : 's'} downloaded.`);
+    }
   };
 
   const Row = ({ label, s, strong, indent }: { label: string; s: Sums; strong?: boolean; indent?: boolean }) => (
@@ -75,10 +104,26 @@ export function GstReport({ onClose }: { onClose: () => void }) {
         <p className="text-xs text-neutral-500">Counted by invoice date. Drafts are not included. Sales are before {rep.taxName}.</p>
       </Card>
 
+      <Card className="p-4 space-y-2 tabular">
+        <div className="flex justify-between"><span>{rep.taxName} charged on invoices</span><span>{formatMoney(rep.all.taxCents)}</span></div>
+        <div className="flex justify-between">
+          <span>{rep.taxName} paid on expenses <span className="text-xs text-neutral-500">({rep.itc.count})</span></span>
+          <span>− {formatMoney(rep.itc.gstCents)}</span>
+        </div>
+        <div className="flex justify-between text-lg font-bold border-t border-neutral-200 pt-2"><span>Net {rep.taxName}</span><span>{formatMoney(rep.netTaxCents)}</span></div>
+        <p className="text-xs text-neutral-500">
+          Expenses this quarter: {formatMoney(rep.itc.totalCents)} ({formatMoney(rep.itc.beforeGstCents)} before {rep.taxName}).
+          {rep.expenses.length > withReceipts.length && ` ${rep.expenses.length - withReceipts.length} without a receipt photo.`}
+        </p>
+      </Card>
+
       <div className="grid grid-cols-2 gap-2">
         <Button variant="primary" size="lg" onClick={sharePdf}>Share PDF</Button>
         <Button size="lg" onClick={shareCsv}>Spreadsheet</Button>
       </div>
+      <Button className="w-full" onClick={shareReceipts} disabled={withReceipts.length === 0}>
+        Share {withReceipts.length} receipt photo{withReceipts.length === 1 ? '' : 's'}
+      </Button>
       {msg && <p className="text-sm text-neutral-500">{msg}</p>}
 
       <Card className="divide-y divide-neutral-100 overflow-hidden">

@@ -84,3 +84,15 @@ export type RunningTimer = {
   note: string;
   startedAt: string; // ISO
 };
+
+export type Expense = {
+  id: string;
+  date: string; // YYYY-MM-DD
+  vendor: string;
+  category: string;
+  totalCents: number; // amount paid, including GST
+  gstCents: number; // GST paid (input tax credit); 0 if none
+  note: string;
+  receipt?: string; // compressed JPEG data URL
+  createdAt: string;
+};

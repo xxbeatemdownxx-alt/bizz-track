@@ -8,6 +8,8 @@ A phone app (installable web app) for Creative Carpentry: log work hours each da
 - **Entries**: every entry grouped by week, with weekly totals. Invoiced entries show "Invoiced 00148". Tap an entry to edit it.
 - **Invoices**: **New invoice** picks up everything not yet invoiced. Untick days you don't want, choose whether to bill drive time, review or edit the lines (you can add materials or a credit as a negative rate), then **Create invoice**. From the invoice: **Share PDF** (Mail, Messages, AirDrop, Files), mark it Sent or Paid, Edit (it keeps its number), Duplicate or Delete.
 - **Past invoices**: 00142–00147 are added automatically the first time the app opens after this update. They start as Sent; tap Paid on any that are paid.
+- **Expenses**: tap **Snap a receipt** to photograph a receipt, then enter the store, category and total. GST paid is worked out automatically (5% included), or enter it yourself or choose No GST. Photos are shrunk to save space and included in backups.
+- **GST report** (Invoices › Quarterly GST report): GST charged, GST paid on expenses, and net GST for a quarter. Share it as a PDF or spreadsheet, and send that quarter's receipt photos.
 - **Settings**: business details, **GST number** (blank until you enter it), logo, signature, payment info, rate, tax, next invoice number (starts at 00148), clients, and **Backup**.
 
 **Back up regularly.** There is no cloud copy. Settings › Export backup saves a JSON file you can keep in Files, iCloud Drive or email. Restore it on a new phone with Settings › Restore. The app reminds you every two weeks.

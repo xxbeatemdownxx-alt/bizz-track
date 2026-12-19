@@ -1,6 +1,6 @@
 import Dexie, { type EntityTable } from 'dexie';
 import { computeTotals, formatInvoiceNumber, parseInvoiceNumber } from './invoice';
-import type { Client, Invoice, RunningTimer, Settings, TimeEntry } from './types';
+import type { Client, Expense, Invoice, RunningTimer, Settings, TimeEntry } from './types';
 
 export const db = new Dexie('timesheet') as Dexie & {
   settings: EntityTable<Settings, 'id'>;
@@ -8,6 +8,7 @@ export const db = new Dexie('timesheet') as Dexie & {
   entries: EntityTable<TimeEntry, 'id'>;
   invoices: EntityTable<Invoice, 'id'>;
   timer: EntityTable<RunningTimer, 'id'>;
+  expenses: EntityTable<Expense, 'id'>;
 };
 
 db.version(1).stores({
@@ -16,6 +17,10 @@ db.version(1).stores({
   entries: 'id, date, clientId, invoiceId',
   invoices: 'id, number, clientId, date, status',
   timer: 'id',
+});
+
+db.version(2).stores({
+  expenses: 'id, date, category',
 });
 
 export const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).slice(2) + Date.now().toString(36));
@@ -143,6 +148,7 @@ export type Backup = {
   entries: TimeEntry[];
   invoices: Invoice[];
   timer: RunningTimer[];
+  expenses?: Expense[]; // with receipt photos; absent in older backups
 };
 
 export async function exportBackup(): Promise<Backup> {
@@ -155,6 +161,7 @@ export async function exportBackup(): Promise<Backup> {
     entries: await db.entries.toArray(),
     invoices: await db.invoices.toArray(),
     timer: await db.timer.toArray(),
+    expenses: await db.expenses.toArray(),
   };
 }
 
@@ -166,9 +173,13 @@ export function validateBackup(data: unknown): Backup {
   return b;
 }
 
-/** Replaces everything on this phone with the backup. */
+/** Replaces everything on this phone with the backup. Expenses are kept if the backup predates them. */
 export async function importBackup(b: Backup) {
-  await db.transaction('rw', [db.settings, db.clients, db.entries, db.invoices, db.timer], async () => {
+  await db.transaction('rw', [db.settings, db.clients, db.entries, db.invoices, db.timer, db.expenses], async () => {
+    if (Array.isArray(b.expenses)) {
+      await db.expenses.clear();
+      await db.expenses.bulkPut(b.expenses);
+    }
     await Promise.all([db.settings.clear(), db.clients.clear(), db.entries.clear(), db.invoices.clear(), db.timer.clear()]);
     if (b.settings) await db.settings.put({ ...DEFAULT_SETTINGS, ...b.settings, id: 'settings' });
     await db.clients.bulkPut(b.clients);
