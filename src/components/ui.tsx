@@ -10,7 +10,7 @@ export function Button({ variant = 'secondary', size = 'md', className = '', ...
     danger: 'bg-white text-red-700 border border-red-300 active:bg-red-50',
   }[variant];
   const s = size === 'lg' ? 'min-h-14 px-6 text-lg rounded-2xl' : 'min-h-11 px-4 rounded-xl';
-  return <button type="button" className={`${v} ${s} font-semibold inline-flex items-center justify-center gap-2 ${className}`} {...rest} />;
+  return <button type="button" className={`${v} ${s} font-semibold whitespace-nowrap inline-flex items-center justify-center gap-2 ${className}`} {...rest} />;
 }
 
 export function Field({ label, children, hint }: { label: string; children: ReactNode; hint?: ReactNode }) {

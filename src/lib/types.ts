@@ -23,6 +23,7 @@ export type Settings = {
     invoicePrefix: string; // '' or 'INV'
   };
   lastBackupAt?: string; // ISO timestamp
+  pastInvoicesImported?: boolean; // 00142–00147 added once
 };
 
 export type Client = {

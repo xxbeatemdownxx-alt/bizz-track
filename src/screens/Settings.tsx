@@ -49,7 +49,15 @@ export function Settings() {
   const [s, setS] = useState<S | null>(null);
   const [rate, setRate] = useState('');
   const [tax, setTax] = useState('');
-  const [saved, setSaved] = useState(false);
+  // clean: nothing changed yet; dirty: unsaved edits; saved: just saved
+  const [status, setStatus] = useState<'clean' | 'dirty' | 'saved'>('clean');
+  const setSaved = (v: boolean) => setStatus(v ? 'saved' : 'dirty');
+  const [toast, setToast] = useState<{ text: string; ok: boolean } | null>(null);
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(null), 2500);
+    return () => clearTimeout(t);
+  }, [toast]);
   const [editingClient, setEditingClient] = useState<Partial<Client> | null>(null);
   const [backupMsg, setBackupMsg] = useState('');
   const importRef = useRef<HTMLInputElement>(null);
@@ -73,14 +81,19 @@ export function Settings() {
   const valid = !Number.isNaN(rateCents) && rateCents >= 0 && Number.isFinite(taxNum) && taxNum >= 0 && taxNum < 100 && s.defaults.nextInvoiceNumber > 0;
 
   const save = async () => {
-    if (!valid) return;
+    if (!valid) {
+      setToast({ text: 'Not saved: check the rate, tax % and invoice number.', ok: false });
+      return;
+    }
     const latest = (await db.settings.get('settings')) ?? DEFAULT_SETTINGS;
     await db.settings.put({
       ...s,
       lastBackupAt: latest.lastBackupAt,
+      pastInvoicesImported: latest.pastInvoicesImported,
       defaults: { ...s.defaults, hourlyRateCents: rateCents, taxRate: Math.round(taxNum * 100) / 10000 },
     });
     setSaved(true);
+    setToast({ text: 'Settings saved', ok: true });
   };
 
   const doExport = async () => {
@@ -107,7 +120,27 @@ export function Settings() {
 
   return (
     <>
-      <Header title="Settings" right={<Button variant="ghost" onClick={save} disabled={!valid}>Save</Button>} />
+      <Header
+        title="Settings"
+        right={
+          <Button variant="ghost" onClick={save} className={status === 'saved' ? '!text-green-700' : status === 'clean' ? '!text-neutral-400' : ''}>
+            {status === 'saved' ? 'Saved ✓' : 'Save'}
+          </Button>
+        }
+      />
+      {toast && (
+        <div className="fixed inset-x-0 z-50 flex justify-center px-4 pointer-events-none" style={{ top: 'calc(env(safe-area-inset-top) + 64px)' }}>
+          <div role="status" className={`rounded-full px-5 py-3 font-semibold shadow-lg text-white ${toast.ok ? 'bg-green-700' : 'bg-red-700'}`}>
+            {toast.ok ? '✓ ' : ''}
+            {toast.text}
+          </div>
+        </div>
+      )}
+      {status === 'dirty' && (
+        <div className="sticky z-10 bg-amber-50 border-b border-amber-200 text-amber-900 text-sm text-center py-2" style={{ top: 'calc(env(safe-area-inset-top) + 52px)' }}>
+          You have unsaved changes
+        </div>
+      )}
       <div className="max-w-xl mx-auto p-4 space-y-6">
         <Section title="Business">
           <Field label="Business name"><Input value={s.business.name} onChange={(e) => setBiz({ name: e.target.value })} /></Field>
@@ -146,8 +179,8 @@ export function Settings() {
           </div>
         </Section>
 
-        <Button variant="primary" size="lg" className="w-full" onClick={save} disabled={!valid}>
-          {saved ? 'Saved ✓' : 'Save settings'}
+        <Button variant="primary" size="lg" className={`w-full ${status === 'saved' ? '!bg-green-700' : ''}`} onClick={save}>
+          {status === 'saved' ? 'Saved ✓' : 'Save settings'}
         </Button>
 
         <section className="space-y-2">
