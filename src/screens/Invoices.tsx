@@ -1,5 +1,5 @@
 import { useLiveQuery } from 'dexie-react-hooks';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button, Card, Empty, Header, Sheet, StatusChip } from '../components/ui';
 import { invoiceDate } from '../lib/dates';
 import { db, deleteInvoice, getSettings, invoiceTotalCents } from '../lib/db';
@@ -8,6 +8,7 @@ import { formatMoney } from '../lib/money';
 import { downloadBlob, invoiceFileName, invoicePdfBytes, shareFile } from '../lib/share';
 import type { Invoice, InvoiceStatus } from '../lib/types';
 import { InvoiceEditor } from './InvoiceEditor';
+import { SwipeRow } from '../components/SwipeRow';
 
 type Mode = { kind: 'view'; id: string } | { kind: 'edit'; inv: Invoice } | { kind: 'new' } | { kind: 'dup'; inv: Invoice } | null;
 
@@ -16,6 +17,7 @@ export function Invoices() {
   const clients = useLiveQuery(() => db.clients.toArray()) ?? [];
   const unbilled = useLiveQuery(() => db.entries.filter((e) => !e.invoiceId).count()) ?? 0;
   const [mode, setMode] = useState<Mode>(null);
+  const [openId, setOpenId] = useState<string | null>(null);
 
   const sorted = useMemo(() => [...invoices].sort((a, b) => b.date.localeCompare(a.date) || b.number.localeCompare(a.number)), [invoices]);
   const outstanding = invoices.filter((i) => i.status === 'sent').reduce((a, i) => a + invoiceTotalCents(i), 0);
@@ -36,22 +38,34 @@ export function Invoices() {
         {sorted.length === 0 ? (
           <Empty>No invoices yet.</Empty>
         ) : (
-          <Card className="divide-y divide-neutral-100 overflow-hidden">
-            {sorted.map((inv) => (
-              <button key={inv.id} onClick={() => setMode({ kind: 'view', id: inv.id })} className="w-full flex items-center gap-3 p-3 text-left active:bg-neutral-50">
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-2">
-                    <span className="font-bold tabular">{inv.number}</span>
-                    <StatusChip status={inv.status} />
+          <>
+            <Card className="divide-y divide-neutral-100 overflow-hidden">
+              {sorted.map((inv) => (
+                <SwipeRow
+                  key={inv.id}
+                  open={openId === inv.id}
+                  onOpenChange={(o) => setOpenId(o ? inv.id : null)}
+                  actionsWidth={176}
+                  onTap={() => setMode({ kind: 'view', id: inv.id })}
+                  actions={<StatusActions inv={inv} onDone={() => setOpenId(null)} />}
+                >
+                  <div className="flex items-center gap-3 p-3">
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="font-bold tabular">{inv.number}</span>
+                        <StatusChip status={inv.status} />
+                      </div>
+                      <div className="text-sm text-neutral-500 truncate">
+                        {invoiceDate(inv.date)} · {clientName(inv.clientId) || inv.billTo.name}
+                      </div>
+                    </div>
+                    <div className="tabular font-bold">{formatMoney(invoiceTotalCents(inv))}</div>
                   </div>
-                  <div className="text-sm text-neutral-500 truncate">
-                    {invoiceDate(inv.date)} · {clientName(inv.clientId) || inv.billTo.name}
-                  </div>
-                </div>
-                <div className="tabular font-bold">{formatMoney(invoiceTotalCents(inv))}</div>
-              </button>
-            ))}
-          </Card>
+                </SwipeRow>
+              ))}
+            </Card>
+            <p className="text-xs text-neutral-500 text-center">Swipe right on an invoice to mark it sent or paid.</p>
+          </>
         )}
       </div>
 
@@ -66,6 +80,47 @@ export function Invoices() {
       {mode?.kind === 'new' && <InvoiceEditor onClose={() => setMode(null)} onSaved={(inv) => setMode({ kind: 'view', id: inv.id })} />}
       {mode?.kind === 'edit' && <InvoiceEditor existing={mode.inv} onClose={() => setMode({ kind: 'view', id: mode.inv.id })} onSaved={(inv) => setMode({ kind: 'view', id: inv.id })} />}
       {mode?.kind === 'dup' && <InvoiceEditor duplicateOf={mode.inv} onClose={() => setMode(null)} onSaved={(inv) => setMode({ kind: 'view', id: inv.id })} />}
+    </>
+  );
+}
+
+/** Sent and Paid buttons revealed by swiping. Tapping the current status undoes it. */
+function StatusActions({ inv, onDone }: { inv: Invoice; onDone: () => void }) {
+  const touch = useRef<{ x: number; y: number } | null>(null);
+  const set = async (status: InvoiceStatus) => {
+    await db.invoices.update(inv.id, { status });
+    onDone();
+  };
+  const btn = 'flex-1 flex flex-col items-center justify-center text-white font-bold text-sm leading-tight';
+  // Act on the finger lifting, so a quick tap right after the swipe is never lost; onClick covers mouse and keyboard.
+  const press = (status: InvoiceStatus) => ({
+    onClick: () => set(status),
+    onTouchStart: (e: React.TouchEvent) => {
+      touch.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+    },
+    onTouchEnd: (e: React.TouchEvent) => {
+      const t = e.changedTouches[0];
+      if (touch.current && Math.abs(t.clientX - touch.current.x) < 10 && Math.abs(t.clientY - touch.current.y) < 10) {
+        e.preventDefault(); // stops the follow-up click from firing a second time
+        set(status);
+      }
+      touch.current = null;
+    },
+  });
+  const isSent = inv.status === 'sent';
+  const isPaid = inv.status === 'paid';
+  return (
+    <>
+      <button type="button" className={`${btn} ${isSent ? 'bg-amber-700' : 'bg-amber-500'}`} {...press(isSent ? 'draft' : 'sent')}>
+        <span className="text-lg">{isSent ? '✓' : '➤'}</span>
+        Sent
+        {isSent && <span className="text-[10px] font-medium opacity-80">tap to undo</span>}
+      </button>
+      <button type="button" className={`${btn} ${isPaid ? 'bg-green-800' : 'bg-green-600'}`} {...press(isPaid ? 'sent' : 'paid')}>
+        <span className="text-lg">{isPaid ? '✓' : '$'}</span>
+        Paid
+        {isPaid && <span className="text-[10px] font-medium opacity-80">tap to undo</span>}
+      </button>
     </>
   );
 }
