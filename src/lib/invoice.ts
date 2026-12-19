@@ -1,7 +1,7 @@
 import { lineTitle } from './dates';
 import { entryHours, formatHours } from './hours';
 import { lineAmountCents, taxCents, toHundredths } from './money';
-import type { InvoiceLine, TimeEntry } from './types';
+import type { Invoice, InvoiceLine, TimeEntry } from './types';
 
 /** "eagle ridge unit 50" -> "Eagle Ridge Unit 50". Notes that already have capitals are left alone. */
 export function autoTitleCase(note: string): string {
@@ -83,4 +83,36 @@ export function formatInvoiceNumber(n: number, prefix = ''): string {
 export function parseInvoiceNumber(s: string): number {
   const m = s.match(/(\d+)\s*$/);
   return m ? parseInt(m[1], 10) : NaN;
+}
+
+export type IncomeSummary = {
+  cashCents: number; // full amount received on cash invoices
+  cashCount: number;
+  taxedCents: number; // full amount (incl. tax) received on non-cash paid invoices
+  taxedBeforeTaxCents: number;
+  taxedCount: number;
+  incomeCents: number; // cash + taxed
+  taxCents: number; // tax on non-cash paid invoices only
+  awaitingCents: number; // sent, not yet paid
+};
+
+/** Income from invoices marked paid, split into cash and taxed (non-cash). Tax excludes cash sales. */
+export function summarizeIncome(invoices: Pick<Invoice, 'lines' | 'taxRate' | 'status' | 'paidCash'>[]): IncomeSummary {
+  const s: IncomeSummary = { cashCents: 0, cashCount: 0, taxedCents: 0, taxedBeforeTaxCents: 0, taxedCount: 0, incomeCents: 0, taxCents: 0, awaitingCents: 0 };
+  for (const inv of invoices) {
+    const t = computeTotals(inv.lines, inv.taxRate);
+    if (inv.status === 'sent') s.awaitingCents += t.totalCents;
+    if (inv.status !== 'paid') continue;
+    if (inv.paidCash) {
+      s.cashCents += t.totalCents;
+      s.cashCount++;
+    } else {
+      s.taxedCents += t.totalCents;
+      s.taxedBeforeTaxCents += t.subtotalCents;
+      s.taxCents += t.taxCents;
+      s.taxedCount++;
+    }
+  }
+  s.incomeCents = s.cashCents + s.taxedCents;
+  return s;
 }

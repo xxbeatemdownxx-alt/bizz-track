@@ -147,3 +147,20 @@ describe('labels', () => {
     expect(autoTitleCase('St-Yves job')).toBe('St-Yves job');
   });
 });
+
+describe('income summary', () => {
+  const mk = (hours: number[], status: 'draft' | 'sent' | 'paid', paidCash?: boolean) => ({ lines: hours.map((h) => line(h)), taxRate: 0.05, status, paidCash });
+  it('splits cash and taxed income and leaves cash out of the tax total', async () => {
+    const { summarizeIncome } = await import('./invoice');
+    const s = summarizeIncome([
+      mk([7.75, 8, 7.5, 7.75, 7.75], 'paid', true), // 00142: 1,830.94 cash
+      mk([7.5, 8.75, 6.75, 7.5, 9], 'paid'), // 00143: 1,777.50 + 88.88
+      mk([6, 5.75, 6.38, 6.75], 'sent'), // 00147 awaiting 1,175.58
+      mk([1], 'draft'),
+    ]);
+    expect(s).toEqual({
+      cashCents: 183094, cashCount: 1, taxedCents: 186638, taxedBeforeTaxCents: 177750, taxedCount: 1,
+      incomeCents: 369732, taxCents: 8888, awaitingCents: 117558,
+    });
+  });
+});

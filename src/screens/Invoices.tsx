@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button, Card, Empty, Header, Sheet, StatusChip } from '../components/ui';
 import { invoiceDate } from '../lib/dates';
 import { db, deleteInvoice, getSettings, invoiceState, invoiceTotalCents, setInvoiceState, type InvoiceState } from '../lib/db';
-import { computeTotals } from '../lib/invoice';
+import { computeTotals, summarizeIncome } from '../lib/invoice';
 import { formatMoney } from '../lib/money';
 import { downloadBlob, invoiceFileName, invoicePdfBytes, shareFile } from '../lib/share';
 import type { Invoice } from '../lib/types';
@@ -20,7 +20,6 @@ export function Invoices() {
   const [openId, setOpenId] = useState<string | null>(null);
 
   const sorted = useMemo(() => [...invoices].sort((a, b) => b.date.localeCompare(a.date) || b.number.localeCompare(a.number)), [invoices]);
-  const outstanding = invoices.filter((i) => i.status === 'sent').reduce((a, i) => a + invoiceTotalCents(i), 0);
   const clientName = (id: string) => clients.find((c) => c.id === id)?.name ?? '';
 
   return (
@@ -30,11 +29,7 @@ export function Invoices() {
         <Button variant="primary" size="lg" className="w-full" onClick={() => setMode({ kind: 'new' })}>
           New invoice{unbilled ? ` · ${unbilled} entr${unbilled === 1 ? 'y' : 'ies'} to bill` : ''}
         </Button>
-        {outstanding > 0 && (
-          <div className="text-sm px-1">
-            Awaiting payment: <b className="tabular">{formatMoney(outstanding)}</b>
-          </div>
-        )}
+        {invoices.length > 0 && <IncomeCard invoices={invoices} />}
         {sorted.length === 0 ? (
           <Empty>No invoices yet.</Empty>
         ) : (
@@ -81,6 +76,56 @@ export function Invoices() {
       {mode?.kind === 'edit' && <InvoiceEditor existing={mode.inv} onClose={() => setMode({ kind: 'view', id: mode.inv.id })} onSaved={(inv) => setMode({ kind: 'view', id: inv.id })} />}
       {mode?.kind === 'dup' && <InvoiceEditor duplicateOf={mode.inv} onClose={() => setMode(null)} onSaved={(inv) => setMode({ kind: 'view', id: inv.id })} />}
     </>
+  );
+}
+
+/** Overall income from paid invoices: cash, taxed (non-cash), and tax excluding cash sales. */
+function IncomeCard({ invoices }: { invoices: Invoice[] }) {
+  const years = useMemo(() => [...new Set(invoices.map((i) => i.date.slice(0, 4)))].sort().reverse(), [invoices]);
+  const [period, setPeriod] = useState<string>('all');
+  const s = useMemo(() => summarizeIncome(period === 'all' ? invoices : invoices.filter((i) => i.date.startsWith(period))), [invoices, period]);
+  const taxName = invoices[0]?.taxName || 'GST';
+  const Row = ({ label, sub, value, strong }: { label: string; sub?: string; value: number; strong?: boolean }) => (
+    <div className="flex items-baseline justify-between gap-3">
+      <div className="min-w-0">
+        <div className={strong ? 'font-bold' : ''}>{label}</div>
+        {sub && <div className="text-xs text-neutral-500">{sub}</div>}
+      </div>
+      <div className={`tabular ${strong ? 'text-lg font-bold' : 'font-semibold'}`}>{formatMoney(value)}</div>
+    </div>
+  );
+  const plural = (n: number) => `${n} invoice${n === 1 ? '' : 's'}`;
+  return (
+    <Card className="p-4 space-y-3">
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="font-bold">Income</h2>
+        <div className="flex gap-1 overflow-x-auto">
+          {['all', ...years].map((y) => (
+            <button
+              key={y}
+              type="button"
+              onClick={() => setPeriod(y)}
+              className={`px-3 min-h-9 rounded-full text-sm font-semibold whitespace-nowrap ${period === y ? 'bg-brand text-white' : 'bg-neutral-100 text-neutral-600'}`}
+            >
+              {y === 'all' ? 'All time' : y}
+            </button>
+          ))}
+        </div>
+      </div>
+      <Row label="Cash" sub={plural(s.cashCount)} value={s.cashCents} />
+      <Row label="Taxed (not cash)" sub={`${plural(s.taxedCount)} · ${formatMoney(s.taxedBeforeTaxCents)} before ${taxName}`} value={s.taxedCents} />
+      <div className="border-t border-neutral-200 pt-3 space-y-3">
+        <Row label="Overall income" value={s.incomeCents} strong />
+        <Row label={`${taxName} total`} sub="Not including cash sales" value={s.taxCents} strong />
+      </div>
+      {s.awaitingCents > 0 && (
+        <div className="flex justify-between text-sm bg-amber-50 rounded-xl px-3 py-2">
+          <span>Awaiting payment</span>
+          <b className="tabular">{formatMoney(s.awaitingCents)}</b>
+        </div>
+      )}
+      <p className="text-xs text-neutral-500">Counts invoices marked Paid or Paid cash.</p>
+    </Card>
   );
 }
 
