@@ -130,6 +130,7 @@ export function InvoiceEditor({ existing, duplicateOf, onClose, onSaved }: { exi
       taxName,
       taxRate,
       status: existing?.status ?? 'draft',
+      paidCash: existing?.paidCash,
       showSignature: showSig,
       signedDate: showSig ? date : undefined,
       createdAt: existing?.createdAt ?? new Date().toISOString(),

@@ -69,6 +69,7 @@ export type Invoice = {
   taxName: string;
   taxRate: number;
   status: InvoiceStatus;
+  paidCash?: boolean; // paid, and the payment was cash
   showSignature: boolean;
   signedDate?: string; // YYYY-MM-DD
   createdAt: string;

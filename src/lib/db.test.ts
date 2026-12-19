@@ -42,3 +42,20 @@ describe('invoices in the database', () => {
     expect(await nextInvoiceNumber()).toBe('00149');
   });
 });
+
+describe('paid in cash', () => {
+  it('is paid, remembers cash, and undoes cleanly', async () => {
+    const { setInvoiceState, invoiceState } = await import('./db');
+    await db.invoices.put(inv('c1', '00200'));
+    await setInvoiceState('c1', 'cash');
+    let i = (await db.invoices.get('c1'))!;
+    expect([i.status, i.paidCash, invoiceState(i)]).toEqual(['paid', true, 'cash']);
+    await setInvoiceState('c1', 'paid');
+    i = (await db.invoices.get('c1'))!;
+    expect([i.status, i.paidCash, invoiceState(i)]).toEqual(['paid', undefined, 'paid']);
+    await setInvoiceState('c1', 'cash');
+    await setInvoiceState('c1', 'sent');
+    i = (await db.invoices.get('c1'))!;
+    expect([i.status, i.paidCash]).toEqual(['sent', undefined]);
+  });
+});

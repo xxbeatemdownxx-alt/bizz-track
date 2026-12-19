@@ -78,9 +78,9 @@ export function Toggle({ checked, onChange, label, hint }: { checked: boolean; o
   );
 }
 
-export function StatusChip({ status }: { status: 'draft' | 'sent' | 'paid' }) {
-  const c = { draft: 'bg-neutral-200 text-neutral-700', sent: 'bg-amber-100 text-amber-800', paid: 'bg-green-100 text-green-800' }[status];
-  return <span className={`text-xs font-bold uppercase px-2 py-0.5 rounded-full ${c}`}>{status}</span>;
+export function StatusChip({ status }: { status: 'draft' | 'sent' | 'paid' | 'cash' }) {
+  const c = { draft: 'bg-neutral-200 text-neutral-700', sent: 'bg-amber-100 text-amber-800', paid: 'bg-green-100 text-green-800', cash: 'bg-emerald-100 text-emerald-900' }[status];
+  return <span className={`text-xs font-bold uppercase px-2 py-0.5 rounded-full whitespace-nowrap ${c}`}>{status === 'cash' ? 'Paid · Cash' : status}</span>;
 }
 
 export function Empty({ children }: { children: ReactNode }) {

@@ -87,6 +87,17 @@ export async function getSettings(): Promise<Settings> {
   return (await db.settings.get('settings')) ?? DEFAULT_SETTINGS;
 }
 
+/** What the list shows: draft, sent, paid, or paid in cash. */
+export type InvoiceState = 'draft' | 'sent' | 'paid' | 'cash';
+
+export function invoiceState(inv: Invoice): InvoiceState {
+  return inv.status === 'paid' && inv.paidCash ? 'cash' : inv.status;
+}
+
+export async function setInvoiceState(id: string, state: InvoiceState) {
+  await db.invoices.update(id, { status: state === 'cash' ? 'paid' : state, paidCash: state === 'cash' ? true : undefined });
+}
+
 export function invoiceTotalCents(inv: Invoice): number {
   return computeTotals(inv.lines, inv.taxRate).totalCents;
 }

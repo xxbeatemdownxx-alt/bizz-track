@@ -2,11 +2,11 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button, Card, Empty, Header, Sheet, StatusChip } from '../components/ui';
 import { invoiceDate } from '../lib/dates';
-import { db, deleteInvoice, getSettings, invoiceTotalCents } from '../lib/db';
+import { db, deleteInvoice, getSettings, invoiceState, invoiceTotalCents, setInvoiceState, type InvoiceState } from '../lib/db';
 import { computeTotals } from '../lib/invoice';
 import { formatMoney } from '../lib/money';
 import { downloadBlob, invoiceFileName, invoicePdfBytes, shareFile } from '../lib/share';
-import type { Invoice, InvoiceStatus } from '../lib/types';
+import type { Invoice } from '../lib/types';
 import { InvoiceEditor } from './InvoiceEditor';
 import { SwipeRow } from '../components/SwipeRow';
 
@@ -45,7 +45,7 @@ export function Invoices() {
                   key={inv.id}
                   open={openId === inv.id}
                   onOpenChange={(o) => setOpenId(o ? inv.id : null)}
-                  actionsWidth={176}
+                  actionsWidth={246}
                   onTap={() => setMode({ kind: 'view', id: inv.id })}
                   actions={<StatusActions inv={inv} onDone={() => setOpenId(null)} />}
                 >
@@ -53,7 +53,7 @@ export function Invoices() {
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-2">
                         <span className="font-bold tabular">{inv.number}</span>
-                        <StatusChip status={inv.status} />
+                        <StatusChip status={invoiceState(inv)} />
                       </div>
                       <div className="text-sm text-neutral-500 truncate">
                         {invoiceDate(inv.date)} · {clientName(inv.clientId) || inv.billTo.name}
@@ -64,7 +64,7 @@ export function Invoices() {
                 </SwipeRow>
               ))}
             </Card>
-            <p className="text-xs text-neutral-500 text-center">Swipe right on an invoice to mark it sent or paid.</p>
+            <p className="text-xs text-neutral-500 text-center">Swipe right on an invoice to mark it sent, paid or paid in cash.</p>
           </>
         )}
       </div>
@@ -84,17 +84,17 @@ export function Invoices() {
   );
 }
 
-/** Sent and Paid buttons revealed by swiping. Tapping the current status undoes it. */
+/** Sent, Paid and Cash buttons revealed by swiping. Tapping the current status undoes it. */
 function StatusActions({ inv, onDone }: { inv: Invoice; onDone: () => void }) {
   const touch = useRef<{ x: number; y: number } | null>(null);
-  const set = async (status: InvoiceStatus) => {
-    await db.invoices.update(inv.id, { status });
+  const state = invoiceState(inv);
+  const set = async (next: InvoiceState) => {
+    await setInvoiceState(inv.id, next);
     onDone();
   };
-  const btn = 'flex-1 flex flex-col items-center justify-center text-white font-bold text-sm leading-tight';
   // Act on the finger lifting, so a quick tap right after the swipe is never lost; onClick covers mouse and keyboard.
-  const press = (status: InvoiceStatus) => ({
-    onClick: () => set(status),
+  const press = (next: InvoiceState) => ({
+    onClick: () => set(next),
     onTouchStart: (e: React.TouchEvent) => {
       touch.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };
     },
@@ -102,24 +102,29 @@ function StatusActions({ inv, onDone }: { inv: Invoice; onDone: () => void }) {
       const t = e.changedTouches[0];
       if (touch.current && Math.abs(t.clientX - touch.current.x) < 10 && Math.abs(t.clientY - touch.current.y) < 10) {
         e.preventDefault(); // stops the follow-up click from firing a second time
-        set(status);
+        set(next);
       }
       touch.current = null;
     },
   });
-  const isSent = inv.status === 'sent';
-  const isPaid = inv.status === 'paid';
+  const btn = 'flex-1 flex flex-col items-center justify-center text-white font-bold text-sm leading-tight';
+  const undo = <span className="text-[10px] font-medium opacity-80">tap to undo</span>;
   return (
     <>
-      <button type="button" className={`${btn} ${isSent ? 'bg-amber-700' : 'bg-amber-500'}`} {...press(isSent ? 'draft' : 'sent')}>
-        <span className="text-lg">{isSent ? '✓' : '➤'}</span>
+      <button type="button" className={`${btn} ${state === 'sent' ? 'bg-amber-700' : 'bg-amber-500'}`} {...press(state === 'sent' ? 'draft' : 'sent')}>
+        <span className="text-lg">{state === 'sent' ? '✓' : '➤'}</span>
         Sent
-        {isSent && <span className="text-[10px] font-medium opacity-80">tap to undo</span>}
+        {state === 'sent' && undo}
       </button>
-      <button type="button" className={`${btn} ${isPaid ? 'bg-green-800' : 'bg-green-600'}`} {...press(isPaid ? 'sent' : 'paid')}>
-        <span className="text-lg">{isPaid ? '✓' : '$'}</span>
+      <button type="button" className={`${btn} ${state === 'paid' ? 'bg-green-800' : 'bg-green-600'}`} {...press(state === 'paid' ? 'sent' : 'paid')}>
+        <span className="text-lg">{state === 'paid' ? '✓' : '$'}</span>
         Paid
-        {isPaid && <span className="text-[10px] font-medium opacity-80">tap to undo</span>}
+        {state === 'paid' && undo}
+      </button>
+      <button type="button" className={`${btn} ${state === 'cash' ? 'bg-emerald-950' : 'bg-emerald-800'}`} {...press(state === 'cash' ? 'sent' : 'cash')}>
+        <span className="text-lg">{state === 'cash' ? '✓' : '💵'}</span>
+        Cash
+        {state === 'cash' && undo}
       </button>
     </>
   );
@@ -151,7 +156,7 @@ function InvoiceView({ id, onClose, onEdit, onDuplicate }: { id: string; onClose
   if (!inv) return null;
   const totals = computeTotals(inv.lines, inv.taxRate);
 
-  const setStatus = (status: InvoiceStatus) => db.invoices.update(inv.id, { status });
+  const setStatus = (s: InvoiceState) => setInvoiceState(inv.id, s);
 
   const share = async () => {
     const bytes = pdf ?? (await invoicePdfBytes(inv, await getSettings()));
@@ -173,7 +178,7 @@ function InvoiceView({ id, onClose, onEdit, onDuplicate }: { id: string; onClose
       <Card className="p-4 space-y-1">
         <div className="flex items-center justify-between">
           <span className="font-bold">{inv.billTo.name}</span>
-          <StatusChip status={inv.status} />
+          <StatusChip status={invoiceState(inv)} />
         </div>
         <div className="text-sm text-neutral-500">
           {invoiceDate(inv.date)} · {inv.lines.length} line{inv.lines.length === 1 ? '' : 's'}
@@ -192,10 +197,10 @@ function InvoiceView({ id, onClose, onEdit, onDuplicate }: { id: string; onClose
       </div>
       {msg && <p className="text-sm text-neutral-500">{msg}</p>}
 
-      <div className="grid grid-cols-3 gap-2">
-        {(['draft', 'sent', 'paid'] as InvoiceStatus[]).map((s) => (
-          <Button key={s} variant={inv.status === s ? 'primary' : 'secondary'} onClick={() => setStatus(s)} className="capitalize">
-            {s === 'draft' ? 'Draft' : s === 'sent' ? 'Sent' : 'Paid'}
+      <div className="grid grid-cols-4 gap-2">
+        {(['draft', 'sent', 'paid', 'cash'] as InvoiceState[]).map((s) => (
+          <Button key={s} variant={invoiceState(inv) === s ? 'primary' : 'secondary'} onClick={() => setStatus(s)} className="!px-2">
+            {s === 'draft' ? 'Draft' : s === 'sent' ? 'Sent' : s === 'paid' ? 'Paid' : 'Paid cash'}
           </Button>
         ))}
       </div>
