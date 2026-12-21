@@ -6,7 +6,8 @@ import { db, uid } from '../lib/db';
 import { entryHours, formatClock, formatHours2, localDateTime, minutesToHours, parseTimeInput, toTimeInput, workedMinutes } from '../lib/hours';
 import { showTimerNotification } from '../lib/notify';
 import { toHundredths } from '../lib/money';
-import type { TimeEntry } from '../lib/types';
+import type { Job, TimeEntry } from '../lib/types';
+import { autoTitleCase, jobsSummary } from '../lib/invoice';
 
 export function useRecentNotes(): string[] {
   return (
@@ -15,11 +16,13 @@ export function useRecentNotes(): string[] {
       const seen = new Set<string>();
       const out: string[] = [];
       for (const e of all) {
-        const n = e.note.trim();
-        const key = n.toLowerCase();
-        if (n && !seen.has(key)) {
-          seen.add(key);
-          out.push(n);
+        for (const raw of e.jobs?.length ? e.jobs.map((j) => j.note) : [e.note]) {
+          const n = raw.trim();
+          const key = n.toLowerCase();
+          if (n && !seen.has(key)) {
+            seen.add(key);
+            out.push(n);
+          }
         }
       }
       return out.slice(0, 50);
@@ -42,7 +45,11 @@ export function EntryEditor({ entry, onClose }: { entry?: Partial<TimeEntry>; on
   const [start, setStart] = useState(toTimeInput(entry?.startMinutes ?? 7 * 60));
   const [end, setEnd] = useState(toTimeInput(entry?.endMinutes ?? 15 * 60));
   const [breakMin, setBreakMin] = useState(String(entry?.breakMinutes ?? 0));
-  const [note, setNote] = useState(entry?.note ?? '');
+  const [note, setNote] = useState(entry?.jobs?.length ? '' : (entry?.note ?? ''));
+  // Hours split between jobs; null = one job for the whole entry
+  const [jobs, setJobs] = useState<{ key: string; note: string; hours: string }[] | null>(
+    entry?.jobs?.length ? entry.jobs.map((j) => ({ key: uid(), note: j.note, hours: String(j.hours) })) : null,
+  );
   const [drive, setDrive] = useState(entry?.driveHours ? String(entry.driveHours) : '');
   const [typed, setTyped] = useState(entry?.durationOverrideHours != null ? String(entry.durationOverrideHours) : '');
   const [keepTyped, setKeepTyped] = useState(entry?.durationOverrideHours != null);
@@ -76,6 +83,16 @@ export function EntryEditor({ entry, onClose }: { entry?: Partial<TimeEntry>; on
     if (!typedValid) return setError('Total hours must be a number between 0 and 24.');
     if (!driveValid) return setError('Drive hours must be a number.');
     if (mismatch && !keepTyped) return setError('Choose which total is right before saving.');
+    let savedJobs: Job[] | undefined;
+    let savedNote = note.trim();
+    if (jobs) {
+      const r = resolveJobs();
+      if (typeof r === 'string') return setError(r);
+      if (r.length >= 2) {
+        savedJobs = r;
+        savedNote = jobsSummary(r);
+      } else savedNote = r[0]?.note ?? '';
+    }
     const rec: TimeEntry = {
       id: entry?.id ?? uid(),
       clientId: effectiveClient,
@@ -83,13 +100,49 @@ export function EntryEditor({ entry, onClose }: { entry?: Partial<TimeEntry>; on
       startMinutes: s,
       endMinutes: e,
       breakMinutes: br,
-      note: note.trim(),
+      note: savedNote,
+      jobs: savedJobs,
       driveHours: driveNum ? Math.round(driveNum * 100) / 100 : undefined,
       durationOverrideHours: mismatch && keepTyped ? Math.round(typedNum! * 100) / 100 : undefined,
       invoiceId: entry?.invoiceId,
     };
     await db.entries.put(rec);
     onClose();
+  };
+
+  // Hours for the split come from the work time (drive time is separate).
+  const workHundredths = toHundredths(mismatch && keepTyped && typedNum !== undefined ? typedNum : fromTimes);
+  const rowHundredths = (h: string) => (h.trim() === '' ? null : Number.isFinite(Number(h)) ? toHundredths(Number(h)) : NaN);
+  const filledSum = (jobs ?? []).reduce((a, j) => a + (rowHundredths(j.hours) || 0), 0);
+  const blanks = (jobs ?? []).filter((j) => j.hours.trim() === '' && j.note.trim() !== '').length;
+  const remainder = workHundredths - filledSum;
+
+  /** The split as saved: empty rows dropped, one blank row gets the remaining hours. */
+  const resolveJobs = (): Job[] | string => {
+    const rows = (jobs ?? []).filter((j) => j.note.trim() || j.hours.trim());
+    if (rows.some((j) => !j.note.trim())) return 'Every job in the split needs a job or site name.';
+    if (rows.some((j) => Number.isNaN(rowHundredths(j.hours)))) return 'Job hours must be numbers, like 4.5.';
+    const blank = rows.filter((j) => j.hours.trim() === '');
+    if (rows.length >= 2 && blank.length > 1) return 'Enter the hours for each job (you can leave one blank for the rest).';
+    const out = rows.map((j) => ({
+      note: j.note.trim(),
+      hours: (j.hours.trim() === '' ? (rows.length === 1 ? workHundredths : remainder) : rowHundredths(j.hours)!) / 100,
+    }));
+    if (rows.length >= 2) {
+      const sum = out.reduce((a, j) => a + toHundredths(j.hours), 0);
+      if (out.some((j) => j.hours <= 0)) return 'Each job needs more than 0 hours.';
+      if (sum !== workHundredths) return `The jobs add up to ${formatHours2(sum / 100)} h, but this entry is ${formatHours2(workHundredths / 100)} h. Adjust the hours so they match.`;
+    }
+    return out;
+  };
+
+  // Removing down to one job ends the split; that job becomes the note.
+  const removeJob = (key: string) => {
+    if (!jobs) return;
+    const left = jobs.filter((x) => x.key !== key);
+    if (left.length >= 2) return setJobs(left);
+    setNote(left[0]?.note ?? '');
+    setJobs(null);
   };
 
   const remove = async () => {
@@ -148,14 +201,67 @@ export function EntryEditor({ entry, onClose }: { entry?: Partial<TimeEntry>; on
             <Input type="number" inputMode="numeric" min={0} value={breakMin} onChange={(ev) => setBreakMin(ev.target.value)} />
           </Field>
         )}
-        <Field label="Job / site note">
-          <Input list="note-suggestions" value={note} placeholder="e.g. Eagle Ridge Unit 50" onChange={(ev) => setNote(ev.target.value)} />
-          <datalist id="note-suggestions">
-            {notes.map((n) => (
-              <option key={n} value={n} />
+        <datalist id="note-suggestions">
+          {notes.map((n) => (
+            <option key={n} value={n} />
+          ))}
+        </datalist>
+        {jobs && !(open && canOpen) ? (
+          <div className="space-y-2">
+            <span className="block text-xs font-bold uppercase tracking-wide text-neutral-500">Jobs and hours</span>
+            {jobs.map((j, i) => (
+              <div key={j.key} className="flex items-center gap-2">
+                <Input
+                  list="note-suggestions"
+                  value={j.note}
+                  placeholder={i === 0 ? 'e.g. Eagle Ridge Unit 50' : 'Another job or site'}
+                  onChange={(ev) => setJobs(jobs.map((x) => (x.key === j.key ? { ...x, note: ev.target.value } : x)))}
+                />
+                <Input
+                  className="!w-20 shrink-0 text-right"
+                  inputMode="decimal"
+                  value={j.hours}
+                  placeholder={j.hours.trim() === '' && blanks === 1 && j.note.trim() && remainder > 0 ? formatHours2(remainder / 100) : 'hrs'}
+                  onChange={(ev) => setJobs(jobs.map((x) => (x.key === j.key ? { ...x, hours: ev.target.value } : x)))}
+                />
+                <button
+                  type="button"
+                  aria-label="Remove job"
+                  className="w-9 h-11 shrink-0 text-neutral-400 text-xl"
+                  onClick={() => removeJob(j.key)}
+                >
+                  ×
+                </button>
+              </div>
             ))}
-          </datalist>
-        </Field>
+            <div className="flex items-center justify-between">
+              <Button variant="ghost" className="!px-0" onClick={() => setJobs([...jobs, { key: uid(), note: '', hours: '' }])}>+ Add another job</Button>
+              {(() => {
+                const total = filledSum + (blanks === 1 && remainder > 0 ? remainder : 0);
+                const ok = total === workHundredths;
+                return (
+                  <span className={`text-sm tabular ${ok ? 'text-green-700' : 'text-amber-800'}`}>
+                    {formatHours2(total / 100)} of {formatHours2(workHundredths / 100)} h{ok ? ' ✓' : ''}
+                  </span>
+                );
+              })()}
+            </div>
+            <p className="text-xs text-neutral-500">Leave one job's hours blank and it gets the rest. Each job shows with its hours on the invoice.</p>
+          </div>
+        ) : (
+          <Field label="Job / site note">
+            <Input list="note-suggestions" value={note} placeholder="e.g. Eagle Ridge Unit 50" onChange={(ev) => setNote(ev.target.value)} />
+            {!(open && canOpen) && (
+              <button
+                type="button"
+                className="mt-2 text-sm font-semibold text-brand"
+                onClick={() => setJobs([{ key: uid(), note: autoTitleCase(note.trim()), hours: '' }, { key: uid(), note: '', hours: '' }])}
+              >
+                + Worked at more than one job? Split the hours
+              </button>
+            )}
+          </Field>
+        )}
       </Card>
 
       {!(open && canOpen) && (

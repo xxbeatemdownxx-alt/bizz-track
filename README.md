@@ -4,7 +4,7 @@ A phone app (installable web app) for Creative Carpentry: log work hours each da
 
 ## Using it
 
-- **Today**: type the job or site, tap **Start**, tap **Stop** when done. The entry opens so you can add a break or drive hours. Use **+ Add entry manually** for past days.
+- **Today**: type the job or site, tap **Start**, tap **Stop** when done. The entry opens so you can add a break or drive hours. Use **+ Add entry manually** for past days. Worked at more than one job? In the entry, tap **Split the hours** and enter each job with its hours (leave one blank and it gets the rest).
 - **Entries**: every entry grouped by week, with weekly totals. Invoiced entries show "Invoiced 00148". Tap an entry to edit it.
 - **Invoices**: **New invoice** picks up everything not yet invoiced. Untick days you don't want, choose whether to bill drive time, review or edit the lines (you can add materials or a credit as a negative rate), then **Create invoice**. From the invoice: **Share PDF** (Mail, Messages, AirDrop, Files), mark it Sent or Paid, Edit (it keeps its number), Duplicate or Delete.
 - **Past invoices**: 00142–00147 are added automatically the first time the app opens after this update. They start as Sent; tap Paid on any that are paid.
@@ -26,7 +26,7 @@ Always use the home-screen icon: Safari and the home-screen app keep separate da
 
 - Hours = (end − start − break) ÷ 60, rounded half up to 2 decimals (8:00–2:23 PM = 6.38). The rounded number is what's billed.
 - If you type a total that doesn't match the times, it asks which one is right.
-- One invoice line per day; several entries on the same day are combined.
+- One invoice line per day; several entries on the same day are combined. When a day has more than one job, each job shows on its own line with its hours ("Eagle Ridge Unit 50 – 4.5 hrs").
 - GST = subtotal × 5%, rounded half up to the cent. All money is calculated in whole cents.
 - Invoice numbers are 5 digits (00148), with an optional prefix such as INV.
 

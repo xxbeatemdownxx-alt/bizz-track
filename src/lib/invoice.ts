@@ -1,7 +1,7 @@
 import { lineTitle } from './dates';
 import { entryHours, formatHours } from './hours';
 import { lineAmountCents, taxCents, toHundredths } from './money';
-import type { Invoice, InvoiceLine, TimeEntry } from './types';
+import type { Invoice, InvoiceLine, Job, TimeEntry } from './types';
 
 /** "eagle ridge unit 50" -> "Eagle Ridge Unit 50". Notes that already have capitals are left alone. */
 export function autoTitleCase(note: string): string {
@@ -21,6 +21,22 @@ export function driveLabel(driveHours: number): string {
   return `${formatHours(driveHours)} ${toHundredths(driveHours) === 100 ? 'hr' : 'hrs'} drive`;
 }
 
+/** "4.5 hrs", "1 hr", "8 hrs" */
+export function hoursLabel(hours: number): string {
+  return `${formatHours(hours)} ${toHundredths(hours) === 100 ? 'hr' : 'hrs'}`;
+}
+
+/** Summary kept in an entry's note when its hours are split: "Eagle Ridge Unit 50 + 1828 Willow Cres" */
+export function jobsSummary(jobs: Job[]): string {
+  return jobs.map((j) => j.note.trim()).filter(Boolean).join(' + ');
+}
+
+/** The jobs worked in an entry: its split, or the whole entry as one job. */
+function entryParts(e: TimeEntry): { lines: string[]; hundredths: number }[] {
+  if (e.jobs && e.jobs.length > 0) return e.jobs.map((j) => ({ lines: noteToLines(j.note), hundredths: toHundredths(j.hours) }));
+  return [{ lines: noteToLines(e.note), hundredths: toHundredths(entryHours(e, false)) }];
+}
+
 /**
  * One line per date. Entries on the same date combine (hours added, notes stacked, duplicates dropped).
  * Drive time is listed in the note and added to hours only when includeDrive is on.
@@ -36,12 +52,24 @@ export function buildLines(entries: TimeEntry[], rateCents: number, includeDrive
   for (const [date, list] of byDate) {
     let hundredths = 0;
     let driveHundredths = 0;
-    const notes: string[] = [];
+    // jobs worked that day, same job merged; when there is more than one, each shows its hours
+    const parts: { lines: string[]; hundredths: number }[] = [];
     for (const e of list) {
       hundredths += toHundredths(entryHours(e, false));
       if (e.driveHours) driveHundredths += toHundredths(e.driveHours);
-      for (const n of noteToLines(e.note)) if (!notes.includes(n)) notes.push(n);
+      for (const p of entryParts(e)) {
+        const same = parts.find((x) => x.lines.join('\n').toLowerCase() === p.lines.join('\n').toLowerCase());
+        if (same) same.hundredths += p.hundredths;
+        else parts.push({ ...p });
+      }
     }
+    const notes: string[] = [];
+    if (parts.length === 1) notes.push(...parts[0].lines);
+    else
+      for (const p of parts) {
+        const [first = 'Other', ...rest] = p.lines;
+        notes.push(`${first} – ${hoursLabel(p.hundredths / 100)}`, ...rest);
+      }
     if (includeDrive && driveHundredths > 0) {
       hundredths += driveHundredths;
       notes.push(driveLabel(driveHundredths / 100));

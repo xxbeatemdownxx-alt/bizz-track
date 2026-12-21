@@ -111,7 +111,28 @@ describe('building lines from entries', () => {
     ], 4500);
     expect(lines).toHaveLength(1);
     expect(lines[0].qty).toBe(7.5);
-    expect(lines[0].noteLines).toEqual(['Site A', 'Site B']);
+    expect(lines[0].noteLines).toEqual(['Site A – 4 hrs', 'Site B – 3.5 hrs']);
+  });
+
+  it('shows each job with its hours when a day is split', () => {
+    const lines = buildLines([
+      e('a', '2026-12-15', t(7), t(15, 30), '', { breakMinutes: 30, jobs: [{ note: 'eagle ridge unit 50', hours: 4.5 }, { note: '1828 Willow Cres', hours: 3.5 }] }),
+    ], 4500);
+    expect(lines[0]).toMatchObject({ qty: 8, noteLines: ['Eagle Ridge Unit 50 – 4.5 hrs', '1828 Willow Cres – 3.5 hrs'] });
+  });
+
+  it('merges the same job and labels one hour as "hr"', () => {
+    const lines = buildLines([
+      e('a', '2026-12-15', t(7), t(8), 'Forest Creek 11'),
+      e('b', '2026-12-15', t(9), t(12), 'Site B'),
+      e('c', '2026-12-15', t(13), t(15), 'forest creek 11'),
+    ], 4500);
+    expect(lines[0].noteLines).toEqual(['Forest Creek 11 – 3 hrs', 'Site B – 3 hrs']);
+    expect(buildLines([e('a', '2026-12-15', t(7), t(8), 'A'), e('b', '2026-12-15', t(9), t(10), 'B')], 4500)[0].noteLines).toEqual(['A – 1 hr', 'B – 1 hr']);
+  });
+
+  it('keeps a single job plain', () => {
+    expect(buildLines([e('a', '2026-12-15', t(7), t(11), 'Site A'), e('b', '2026-12-15', t(12), t(15), 'site a')], 4500)[0].noteLines).toEqual(['Site A']);
   });
 
   it('drive time is included or excluded per invoice', () => {

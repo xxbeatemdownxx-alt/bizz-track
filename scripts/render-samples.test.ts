@@ -33,6 +33,7 @@ describe('pdf renderer', () => {
       const many = { ...base, number: '00999', signedDate: '12/19/2026', lines: Array.from({ length: 22 }, (_, k) => ({ ...base.lines[k % 4], noteLines: k % 5 === 0 ? ['Eagle Ridge Unit 50', '1 hr drive'] : base.lines[k % 4].noteLines })) };
       writeFileSync('out/multipage.pdf', await renderInvoicePdf(many));
       writeFileSync('out/credit.pdf', await renderInvoicePdf({ ...base, lines: [...base.lines, { title: 'Materials credit', noteLines: [], rateCents: -35000, qty: 1, unit: '' }] }));
+      writeFileSync('out/split.pdf', await renderInvoicePdf({ ...base, lines: [{ title: 'Mon, Dec 21, 2026', noteLines: ['Eagle Ridge Unit 50 – 4.5 hrs', '1828 Willow Cres – 4 hrs', '1 hr drive'], rateCents: 4500, qty: 9.5, unit: 'Hrs' }, ...base.lines.slice(1)] }));
     }
   });
 });

@@ -47,7 +47,11 @@ export type TimeEntry = {
   driveHours?: number; // shown in the note as "1 hr drive"
   durationOverrideHours?: number;
   invoiceId?: string;
+  jobs?: Job[]; // hours split between jobs on this day (2 or more); note then holds a summary
 };
+
+/** Part of a day's hours spent at one job or site. */
+export type Job = { note: string; hours: number };
 
 export type InvoiceLine = {
   title: string;

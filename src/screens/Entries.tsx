@@ -22,7 +22,18 @@ export function EntryRow({ e, onClick, invoiceNumber }: { e: TimeEntry; onClick:
           {formatClock(e.startMinutes)} – {formatClock(e.endMinutes)}
           {e.breakMinutes ? ` · ${e.breakMinutes}m break` : ''}
         </div>
-        <div className="font-medium truncate">{autoTitleCase(e.note) || <span className="text-neutral-400">No note</span>}</div>
+        {e.jobs?.length ? (
+          <div className="space-y-0.5">
+            {e.jobs.map((j, i) => (
+              <div key={i} className="flex items-baseline gap-2">
+                <span className="font-medium truncate">{autoTitleCase(j.note)}</span>
+                <span className="text-sm text-neutral-500 tabular shrink-0">{formatHours2(j.hours)} h</span>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="font-medium truncate">{autoTitleCase(e.note) || <span className="text-neutral-400">No note</span>}</div>
+        )}
         <div className="flex gap-1 flex-wrap mt-0.5">
           {e.driveHours ? <span className="text-[11px] bg-sky-100 text-sky-800 rounded px-1.5">{formatHours2(e.driveHours)} h drive</span> : null}
           {e.durationOverrideHours != null ? <span className="text-[11px] bg-amber-100 text-amber-800 rounded px-1.5">manual total</span> : null}
