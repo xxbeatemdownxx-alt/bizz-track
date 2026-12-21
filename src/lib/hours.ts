@@ -70,3 +70,19 @@ export function toTimeInput(minutes: number): string {
   const m = ((minutes % 1440) + 1440) % 1440;
   return `${Math.floor(m / 60).toString().padStart(2, '0')}:${(m % 60).toString().padStart(2, '0')}`;
 }
+
+/**
+ * The moment someone punched in, from a clock time picked on the phone.
+ * A time later than now means yesterday (e.g. picking 10:00 PM at 1:00 AM).
+ */
+export function punchInDate(minutes: number, now: Date): Date {
+  const d = new Date(now.getFullYear(), now.getMonth(), now.getDate(), Math.floor(minutes / 60), minutes % 60, 0, 0);
+  if (d.getTime() > now.getTime()) d.setDate(d.getDate() - 1);
+  return d;
+}
+
+/** Punch-in moment from a date (YYYY-MM-DD) and minutes since midnight, in local time. */
+export function localDateTime(ymd: string, minutes: number): Date {
+  const [y, m, d] = ymd.split('-').map((x) => parseInt(x, 10));
+  return new Date(y, m - 1, d, Math.floor(minutes / 60), minutes % 60, 0, 0);
+}

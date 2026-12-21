@@ -1,9 +1,10 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useMemo, useState } from 'react';
-import { Button, Card, Field, Input, Sheet, inputCls } from '../components/ui';
+import { Button, Card, Field, Input, Sheet, Toggle, inputCls } from '../components/ui';
 import { todayYmd } from '../lib/dates';
 import { db, uid } from '../lib/db';
-import { entryHours, formatClock, formatHours2, minutesToHours, parseTimeInput, toTimeInput, workedMinutes } from '../lib/hours';
+import { entryHours, formatClock, formatHours2, localDateTime, minutesToHours, parseTimeInput, toTimeInput, workedMinutes } from '../lib/hours';
+import { showTimerNotification } from '../lib/notify';
 import { toHundredths } from '../lib/money';
 import type { TimeEntry } from '../lib/types';
 
@@ -30,6 +31,10 @@ export function EntryEditor({ entry, onClose }: { entry?: Partial<TimeEntry>; on
   const clients = useLiveQuery(() => db.clients.filter((c) => !c.archived).toArray()) ?? [];
   const notes = useRecentNotes();
   const isNew = !entry?.id;
+  const timerRunning = useLiveQuery(async () => !!(await db.timer.get('timer')));
+  // "Still working": no end time yet, so this starts the timer from the chosen start time
+  const [open, setOpen] = useState(false);
+  const canOpen = isNew && timerRunning === false;
   const invoice = useLiveQuery(() => (entry?.invoiceId ? db.invoices.get(entry.invoiceId) : undefined), [entry?.invoiceId]);
 
   const [date, setDate] = useState(entry?.date ?? todayYmd());
@@ -56,6 +61,17 @@ export function EntryEditor({ entry, onClose }: { entry?: Partial<TimeEntry>; on
 
   const save = async () => {
     setError('');
+    if (open && canOpen) {
+      if (!effectiveClient) return setError('Add a client in Settings first.');
+      const startedAt = localDateTime(date, s);
+      if (startedAt.getTime() > Date.now()) return setError('The start time is in the future.');
+      const t = { id: 'timer' as const, clientId: effectiveClient, note: note.trim(), startedAt: startedAt.toISOString() };
+      await db.timer.put(t);
+      const settings = await db.settings.get('settings');
+      if (settings?.timerNotification !== false) showTimerNotification(t).catch(() => {});
+      onClose();
+      return;
+    }
     if (!effectiveClient) return setError('Add a client in Settings first.');
     if (!typedValid) return setError('Total hours must be a number between 0 and 24.');
     if (!driveValid) return setError('Drive hours must be a number.');
@@ -105,17 +121,33 @@ export function EntryEditor({ entry, onClose }: { entry?: Partial<TimeEntry>; on
             </select>
           </Field>
         )}
+        {canOpen && (
+          <Toggle
+            checked={open}
+            onChange={setOpen}
+            label="Still working (no end time yet)"
+            hint="Starts the timer from your start time. Tap Stop on the Today screen when you finish."
+          />
+        )}
         <div className="grid grid-cols-2 gap-3">
           <Field label="Start">
             <Input type="time" value={start} onChange={(ev) => ev.target.value && setStart(ev.target.value)} />
           </Field>
-          <Field label="End">
-            <Input type="time" value={end} onChange={(ev) => ev.target.value && setEnd(ev.target.value)} />
-          </Field>
+          {open && canOpen ? (
+            <Field label="End">
+              <div className="min-h-11 flex items-center px-3 rounded-xl border border-dashed border-neutral-300 text-neutral-500">Open</div>
+            </Field>
+          ) : (
+            <Field label="End">
+              <Input type="time" value={end} onChange={(ev) => ev.target.value && setEnd(ev.target.value)} />
+            </Field>
+          )}
         </div>
-        <Field label="Break (minutes)">
-          <Input type="number" inputMode="numeric" min={0} value={breakMin} onChange={(ev) => setBreakMin(ev.target.value)} />
-        </Field>
+        {!(open && canOpen) && (
+          <Field label="Break (minutes)">
+            <Input type="number" inputMode="numeric" min={0} value={breakMin} onChange={(ev) => setBreakMin(ev.target.value)} />
+          </Field>
+        )}
         <Field label="Job / site note">
           <Input list="note-suggestions" value={note} placeholder="e.g. Eagle Ridge Unit 50" onChange={(ev) => setNote(ev.target.value)} />
           <datalist id="note-suggestions">
@@ -126,6 +158,7 @@ export function EntryEditor({ entry, onClose }: { entry?: Partial<TimeEntry>; on
         </Field>
       </Card>
 
+      {!(open && canOpen) && (
       <Card className="p-4 space-y-4">
         <div className="flex items-baseline justify-between">
           <span className="text-sm text-neutral-500">From times</span>
@@ -165,9 +198,10 @@ export function EntryEditor({ entry, onClose }: { entry?: Partial<TimeEntry>; on
           <span className="tabular text-xl font-bold">{formatHours2(billed)}</span>
         </div>
       </Card>
+      )}
 
       {error && <p className="text-red-700 text-sm font-medium">{error}</p>}
-      <Button variant="primary" size="lg" className="w-full" onClick={save}>Save entry</Button>
+      <Button variant="primary" size="lg" className="w-full" onClick={save}>{open && canOpen ? `Start timer from ${formatClock(s)}` : 'Save entry'}</Button>
       {!isNew && <Button variant="danger" className="w-full" onClick={remove}>Delete entry</Button>}
     </Sheet>
   );

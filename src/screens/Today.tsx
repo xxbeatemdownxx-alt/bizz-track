@@ -4,7 +4,7 @@ import { Button, Card, Field, Header, Input, inputCls } from '../components/ui';
 import { addDays, lineTitle, toYmd, todayYmd, weekStart } from '../lib/dates';
 import { db, uid } from '../lib/db';
 import { clearTimerNotification, notificationPermission, requestNotificationPermission, restoreTimerNotification, showTimerNotification } from '../lib/notify';
-import { entryHours, formatClock, formatHours2, minutesToHours } from '../lib/hours';
+import { entryHours, formatClock, formatHours2, minutesToHours, parseTimeInput, punchInDate, toTimeInput } from '../lib/hours';
 import type { TimeEntry } from '../lib/types';
 import { EntryEditor, useRecentNotes } from './EntryEditor';
 import { EntryRow } from './Entries';
@@ -22,6 +22,19 @@ function minutesOfDay(d: Date) {
   return d.getHours() * 60 + d.getMinutes();
 }
 
+/** "7:02 AM", or "yesterday 10:00 PM" */
+function startedLabel(d: Date, now: Date) {
+  const yesterday = toYmd(d) !== toYmd(now);
+  return `${yesterday ? 'yesterday ' : ''}${formatClock(minutesOfDay(d))}`;
+}
+
+function startHint(hhmm: string, now: Date) {
+  const d = punchInDate(parseTimeInput(hhmm), now);
+  const mins = Math.round((now.getTime() - d.getTime()) / 60000);
+  const ago = mins < 60 ? `${mins} min ago` : `${Math.floor(mins / 60)} h ${mins % 60} min ago`;
+  return `${toYmd(d) !== toYmd(now) ? 'Yesterday, ' : ''}${ago}. Leave the end time open and tap Stop when you finish.`;
+}
+
 export function Today({ goTo }: { goTo: (tab: 'settings') => void }) {
   const timer = useLiveQuery(() => db.timer.get('timer'));
   const clients = useLiveQuery(() => db.clients.filter((c) => !c.archived).toArray()) ?? [];
@@ -36,6 +49,10 @@ export function Today({ goTo }: { goTo: (tab: 'settings') => void }) {
   const [clientId, setClientId] = useState('');
   const [note, setNote] = useState('');
   const [editing, setEditing] = useState<Partial<TimeEntry> | null>(null);
+  // Punch-in time chosen before starting: null = now
+  const [startAt, setStartAt] = useState<string | null>(null);
+  // Editing the start time / job of the running timer
+  const [fix, setFix] = useState<{ time: string; note: string } | null>(null);
 
   const effectiveClient = clientId || clients[0]?.id || '';
   const todays = weekEntries.filter((e) => e.date === today).sort((a, b) => a.startMinutes - b.startMinutes);
@@ -53,8 +70,10 @@ export function Today({ goTo }: { goTo: (tab: 'settings') => void }) {
   const start = async () => {
     // Ask for notification permission first, while still inside the tap (iPhone requires that).
     const permission = notifyOn ? requestNotificationPermission() : null;
-    const t = { id: 'timer' as const, clientId: effectiveClient, note: note.trim(), startedAt: new Date().toISOString() };
+    const startedAt = startAt ? punchInDate(parseTimeInput(startAt), new Date()) : new Date();
+    const t = { id: 'timer' as const, clientId: effectiveClient, note: note.trim(), startedAt: startedAt.toISOString() };
     await db.timer.put(t);
+    setStartAt(null);
     if (permission) {
       setPerm(await permission);
       showTimerNotification(t, clientName(t.clientId)).catch(() => {});
@@ -82,6 +101,15 @@ export function Today({ goTo }: { goTo: (tab: 'settings') => void }) {
     clearTimerNotification();
     // open the saved entry so a break or note can be added
     setEditing(entry);
+  };
+
+  const saveFix = async () => {
+    if (!timer || !fix) return;
+    const startedAt = punchInDate(parseTimeInput(fix.time), new Date());
+    const t = { ...timer, note: fix.note.trim(), startedAt: startedAt.toISOString() };
+    await db.timer.put(t);
+    setFix(null);
+    if (notifyOn) showTimerNotification(t, clientName(t.clientId)).catch(() => {});
   };
 
   const cancelTimer = async () => {
@@ -113,10 +141,29 @@ export function Today({ goTo }: { goTo: (tab: 'settings') => void }) {
         <Card className="p-5">
           {timer ? (
             <div className="space-y-4 text-center">
-              <div className="text-sm text-neutral-500">
-                Started {formatClock(minutesOfDay(new Date(timer.startedAt)))}
-                {timer.note ? ` · ${timer.note}` : ''}
-              </div>
+              {fix ? (
+                <div className="space-y-3 text-left">
+                  <Field label="Punch in time" hint={startHint(fix.time, now)}>
+                    <Input type="time" value={fix.time} onChange={(e) => e.target.value && setFix({ ...fix, time: e.target.value })} />
+                  </Field>
+                  <Field label="Job / site">
+                    <Input list="today-notes" value={fix.note} onChange={(e) => setFix({ ...fix, note: e.target.value })} />
+                  </Field>
+                  <div className="grid grid-cols-2 gap-2">
+                    <Button onClick={() => setFix(null)}>Cancel</Button>
+                    <Button variant="primary" onClick={saveFix}>Save</Button>
+                  </div>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  className="text-sm text-neutral-500 active:text-ink"
+                  onClick={() => setFix({ time: toTimeInput(minutesOfDay(new Date(timer.startedAt))), note: timer.note })}
+                >
+                  Started {startedLabel(new Date(timer.startedAt), now)}
+                  {timer.note ? ` · ${timer.note}` : ''} · <span className="text-brand font-semibold underline">Edit</span>
+                </button>
+              )}
               <div className="tabular text-6xl font-bold tracking-tight">
                 {hh}:{String(mm).padStart(2, '0')}
                 <span className="text-3xl text-neutral-400">:{String(ss).padStart(2, '0')}</span>
@@ -147,8 +194,21 @@ export function Today({ goTo }: { goTo: (tab: 'settings') => void }) {
                   ))}
                 </datalist>
               </Field>
+              <Field label="Punch in time" hint={startAt ? startHint(startAt, now) : undefined}>
+                {startAt === null ? (
+                  <div className="flex items-center justify-between min-h-11">
+                    <span className="font-medium">Now ({formatClock(minutesOfDay(now))})</span>
+                    <Button variant="ghost" onClick={() => setStartAt(toTimeInput(minutesOfDay(now)))}>Change</Button>
+                  </div>
+                ) : (
+                  <div className="flex items-center gap-2">
+                    <Input type="time" value={startAt} onChange={(e) => e.target.value && setStartAt(e.target.value)} />
+                    <Button variant="ghost" onClick={() => setStartAt(null)}>Now</Button>
+                  </div>
+                )}
+              </Field>
               <Button variant="primary" size="lg" className="w-full !min-h-20 !text-2xl" onClick={start} disabled={!effectiveClient}>
-                Start
+                {startAt ? `Punch in at ${formatClock(parseTimeInput(startAt))}` : 'Start'}
               </Button>
               {!effectiveClient && <p className="text-sm text-center text-neutral-500">Add a client in Settings to start.</p>}
             </div>

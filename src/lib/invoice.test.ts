@@ -164,3 +164,15 @@ describe('income summary', () => {
     });
   });
 });
+
+describe('punch in time', () => {
+  it('uses today, or yesterday when the time is later than now', async () => {
+    const { punchInDate, localDateTime } = await import('./hours');
+    const now = new Date(2026, 11, 21, 9, 30);
+    expect(punchInDate(7 * 60, now)).toEqual(new Date(2026, 11, 21, 7, 0));
+    expect(punchInDate(9 * 60 + 30, now)).toEqual(new Date(2026, 11, 21, 9, 30));
+    expect(punchInDate(22 * 60, now)).toEqual(new Date(2026, 11, 20, 22, 0));
+    expect(punchInDate(22 * 60, new Date(2027, 0, 1, 1, 0))).toEqual(new Date(2026, 11, 31, 22, 0));
+    expect(localDateTime('2026-12-21', 7 * 60 + 15)).toEqual(new Date(2026, 11, 21, 7, 15));
+  });
+});
